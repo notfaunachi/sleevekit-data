@@ -1,0 +1,9 @@
+name: sleevekit_pipeline
+description: Collects card data and prices for SleeveKit.
+publish_to: none
+environment:
+  sdk: ^3.13.0
+dependencies:
+  crypto: ^3.0.0
+dev_dependencies:
+  test: ^1.25.0
