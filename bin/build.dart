@@ -4,12 +4,21 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:sleevekit_pipeline/history.dart';
 import 'package:sleevekit_pipeline/match.dart';
 
 const _extras = [
   'trainergallery', 'galariangallery', 'shinyvault', 'classiccollection', 'radiantcollection',
 ];
 const _plainFinish = {'Normal', 'Holofoil', 'Reverse Holofoil'};
+
+/// The currencies the app can show, besides US dollars.
+const _currencies = {
+  'PHP', 'CAD', 'EUR', 'GBP', 'AUD', 'CNY', 'JPY', 'KRW', 'NZD', 'DKK', 'NOK', 'SEK', 'AED', 'HKD',
+};
+
+/// Which TCGplayer price each of ours came from, for filling in past days.
+final _source = <String, List<Object?>>{};
 
 dynamic read(String name) => jsonDecode(File('cache/$name').readAsStringSync());
 
@@ -34,12 +43,16 @@ void main(List<String> args) {
   }
 
   final fx = read('fx.json');
-  final row = fx is List ? fx.first as Map : (fx as Map);
-  final rate = (row['rate'] ?? (row['rates'] as Map?)?['PHP']) as num;
+  final row = (fx as List).cast<Map>().firstWhere((r) => r['quote'] == 'PHP');
+  final rate = row['rate'] as num;
+  final rates = {for (final r in fx.cast<Map>()) if (_currencies.contains(r['quote'])) '${r['quote']}': r['rate'] as num};
+  if (rates.length != _currencies.length || rates.values.any((r) => r <= 0)) {
+    throw StateError('Missing exchange rates: ${_currencies.difference(rates.keys.toSet())}');
+  }
   if (rate < 30 || rate > 120) throw StateError('Odd peso rate: $rate');
   final asOf = File('cache/updated.txt').readAsStringSync().trim();
   _write('prices/raw_latest.json', {'source': 'TCGplayer', 'as_of': asOf, 'usd_cents': prices});
-  _write('fx/rates_latest.json', {'date': row['date'], 'usd_php': rate});
+  _write('fx/rates_latest.json', {'date': row['date'], 'usd_php': rate, 'per_usd': rates});
 
   // A sudden drop means a source broke, so keep the previous files.
   final last = File('last_counts.json');
@@ -54,25 +67,36 @@ void main(List<String> args) {
   }
   last.writeAsStringSync(jsonEncode({...counts, 'prices': prices.length}));
 
+  // Past prices: the published ones plus today.
+  _write('price_source.json', _source);
+  final past = [File('cache/history.bin.gz'), File('history_start.bin.gz')].where((f) => f.existsSync()).firstOrNull;
+  final today = {for (final e in prices.entries) e.key: e.value.first!};
+  final history = (past == null ? History([], {}) : History.read(past.readAsBytesSync()))
+      .plus(asOf.split('T').first, today);
+
   // What gets published: fingerprinted files plus a list the app checks first.
   final site = Directory('out/site');
   if (site.existsSync()) site.deleteSync(recursive: true);
   Directory('out/site/data').createSync(recursive: true);
   final files = <String, Map<String, Object>>{};
   final packed = <String, List<int>>{};
+  void publish(String name, List<int> bytes, String kind) {
+    final hash = '${sha256.convert(bytes)}';
+    final path = 'data/$name-${hash.substring(0, 12)}.$kind.gz';
+    File('out/site/$path').writeAsBytesSync(bytes);
+    packed['$name.$kind'] = bytes;
+    files[name] = {'path': path, 'sha256': hash, 'bytes': bytes.length};
+  }
+
   for (final (from, name) in [
     ('catalog/en/cards.json', 'cards_en'),
     ('catalog/ja/cards.json', 'cards_ja'),
     ('prices/raw_latest.json', 'prices'),
     ('fx/rates_latest.json', 'fx'),
   ]) {
-    final bytes = GZipCodec(level: 9).encode(File('out/$from').readAsBytesSync());
-    final hash = '${sha256.convert(bytes)}';
-    final path = 'data/$name-${hash.substring(0, 12)}.json.gz';
-    File('out/site/$path').writeAsBytesSync(bytes);
-    packed[name] = bytes;
-    files[name] = {'path': path, 'sha256': hash, 'bytes': bytes.length};
+    publish(name, GZipCodec(level: 9).encode(File('out/$from').readAsBytesSync()), 'json');
   }
+  publish('history', history.pack(), 'bin');
   final together = sha256.convert(utf8.encode(files.values.map((f) => f['sha256']).join()));
   final version = '$asOf|${'$together'.substring(0, 12)}';
   File('out/site/manifest.json')
@@ -81,11 +105,11 @@ void main(List<String> args) {
   // The starter copy, when this runs inside the app's project.
   if (File('../pubspec.yaml').existsSync()) {
     final assets = Directory('../assets/data')..createSync(recursive: true);
-    packed.forEach((name, bytes) => File('${assets.path}/$name.json.gz').writeAsBytesSync(bytes));
+    packed.forEach((name, bytes) => File('${assets.path}/$name.gz').writeAsBytesSync(bytes));
     File('${assets.path}/version.txt').writeAsStringSync(version);
   }
   File('out/report.txt').writeAsStringSync('$report');
-  print('$counts, ${prices.length} prices, rate $rate, as of $asOf');
+  print('$counts, ${prices.length} prices, ${history.dates.length} days, rate $rate, as of $asOf');
 }
 
 /// TCGCSV fills unknown release dates with the day it last updated.
@@ -195,6 +219,7 @@ Map<String, Object> _catalog(
           if (market != null) {
             prices['${card['id']}|$finish${lang == 'ja' ? '|ja' : ''}'] =
                 [market, cents(price['lowPrice']), cents(price['midPrice'])];
+            _source['${card['id']}|$finish${lang == 'ja' ? '|ja' : ''}'] = [p['productId'], kind];
           }
         }
       }
@@ -251,6 +276,7 @@ Map<String, Object> _catalog(
       final market = cents(price?['marketPrice']);
       if (market == null) continue;
       prices['tp-${p['productId']}|Sealed'] = [market, cents(price!['lowPrice']), cents(price['midPrice'])];
+      _source['tp-${p['productId']}|Sealed'] = [p['productId'], price['subTypeName']];
       sealed.add([p['productId'], name, groupTitle('${g['name']}'), _date(g) ?? '']);
     }
   }
