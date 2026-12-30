@@ -37,6 +37,8 @@ jobs:
       - run: dart run bin/collect.dart
       # Stops here, publishing nothing, if the data looks wrong.
       - run: dart run bin/build.dart
+      # The home page and privacy policy.
+      - run: cp web/* out/site/
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
