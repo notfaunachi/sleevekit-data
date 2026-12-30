@@ -19,7 +19,7 @@ Future<void> main() async {
     await f.json('$lang/cards.json', '$dex/$lang/cards');
   }
   await f.json('en/pocket.json', '$dex/en/series/tcgp', keep: week);
-  await f.json('fx.json', 'https://api.frankfurter.dev/v2/rates?base=USD&quotes='
+  await f.json('rates.json', 'https://api.frankfurter.dev/v2/rates?base=USD&quotes='
       'PHP,CAD,EUR,GBP,AUD,CNY,JPY,KRW,NZD,DKK,NOK,SEK,AED,HKD');
   final past = File('cache/history.bin.gz');
   if (!await fetchHistory('https://notfaunachi.github.io/sleevekit-data', past) && past.existsSync()) past.deleteSync();

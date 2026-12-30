@@ -42,7 +42,7 @@ void main(List<String> args) {
     counts['$lang sealed'] = (built['sealed'] as List).length;
   }
 
-  final fx = read('fx.json');
+  final fx = read('rates.json');
   final row = (fx as List).cast<Map>().firstWhere((r) => r['quote'] == 'PHP');
   final rate = row['rate'] as num;
   final rates = {for (final r in fx.cast<Map>()) if (_currencies.contains(r['quote'])) '${r['quote']}': r['rate'] as num};
