@@ -1,0 +1,54 @@
+# Collects card prices once a day and publishes them for the SleeveKit app.
+# This folder (pipeline/) is the root of its own public repository.
+name: Update card prices
+
+on:
+  schedule:
+    # 5:23 AM in Manila. TCGCSV refreshes around 20:00 UTC.
+    - cron: '23 21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update-prices
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+      # Earlier downloads, so nothing is asked for twice in a day.
+      - uses: actions/cache@v6
+        with:
+          path: cache
+          key: downloads-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: downloads-
+      - run: dart pub get
+      - run: dart test
+      - run: dart run bin/collect.dart
+      # Stops here, publishing nothing, if the data looks wrong.
+      - run: dart run bin/build.dart
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: out/site
+      - id: publish
+        uses: actions/deploy-pages@v5
+      # GitHub pauses schedules after 60 days without activity; this is activity.
+      - name: Save the counts for tomorrow's check
+        run: |
+          date -u +%F > last_run.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add last_counts.json last_run.txt
+          git commit -m "Prices updated $(cat last_run.txt)" || exit 0
+          git push
