@@ -45,6 +45,16 @@ jobs:
           path: out/site
       - id: publish
         uses: actions/deploy-pages@v5
+      # A free Supabase project pauses after a week without use. Any answer from
+      # the database counts as use, even a refusal. This key is public: it is in
+      # the app, and the database's own rules decide what it may read.
+      - name: Keep the accounts database awake
+        if: always()
+        continue-on-error: true
+        run: |
+          curl -sS -m 30 --retry 3 -o /dev/null -w '%{http_code}\n' \
+            -H 'apikey: sb_publishable_eEyQ8Ez2a63L30W1C4xT9Q_l14cN1Ia' \
+            'https://xkukcmxoyftphwobdtvu.supabase.co/rest/v1/profiles?select=id&limit=1'
       # GitHub pauses schedules after 60 days without activity; this is activity.
       - name: Save the counts for tomorrow's check
         run: |

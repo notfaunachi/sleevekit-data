@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:sleevekit_pipeline/pictures.dart';
 import 'package:sleevekit_pipeline/history.dart';
 import 'package:sleevekit_pipeline/match.dart';
 
@@ -218,7 +219,7 @@ Map<String, Object> _catalog(
           final market = cents(price['marketPrice']);
           if (market != null) {
             prices['${card['id']}|$finish${lang == 'ja' ? '|ja' : ''}'] =
-                [market, cents(price['lowPrice']), cents(price['midPrice'])];
+                [market, cents(price['lowPrice']), cents(price['midPrice']), cents(price['highPrice'])];
             _source['${card['id']}|$finish${lang == 'ja' ? '|ja' : ''}'] = [p['productId'], kind];
           }
         }
@@ -241,6 +242,14 @@ Map<String, Object> _catalog(
     matched += setMatched;
     report.writeln('$lang ${set['id']} ${set['name']}: $setMatched/${cards.length} '
         '${mine.isEmpty ? 'NO GROUP' : mine.map((g) => g['name']).join(' + ')}');
+  }
+
+  if (lang == 'en') {
+    final lists = [
+      for (final l in pictureLanguages)
+        if (File('cache/pictures/$l.json').existsSync()) (read('pictures/$l.json') as List).cast<Map>(),
+    ];
+    print('en: ${borrowPictures(outCards, lists)} pictures from other languages');
   }
 
   // A Japanese name seen in a matched set also names that card elsewhere.
@@ -275,7 +284,7 @@ Map<String, Object> _catalog(
       final price = priceOf[p['productId']];
       final market = cents(price?['marketPrice']);
       if (market == null) continue;
-      prices['tp-${p['productId']}|Sealed'] = [market, cents(price!['lowPrice']), cents(price['midPrice'])];
+      prices['tp-${p['productId']}|Sealed'] = [market, cents(price!['lowPrice']), cents(price['midPrice']), cents(price['highPrice'])];
       _source['tp-${p['productId']}|Sealed'] = [p['productId'], price['subTypeName']];
       sealed.add([p['productId'], name, groupTitle('${g['name']}'), _date(g) ?? '']);
     }

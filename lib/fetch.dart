@@ -11,17 +11,20 @@ class Fetcher {
     ..connectionTimeout = const Duration(seconds: 30)
     ..idleTimeout = const Duration(seconds: 30);
   int requests = 0;
+  static const _waits = [0, 5, 45, 180, 620];
 
-  Future<dynamic> json(String name, String url, {Duration keep = const Duration(hours: 20)}) async =>
-      jsonDecode(await text(name, url, keep: keep));
+  Future<dynamic> json(String name, String url, {Duration keep = const Duration(hours: 20), List<int> waits = _waits, bool useOld = true}) async =>
+      jsonDecode(await text(name, url, keep: keep, waits: waits, useOld: useOld));
 
-  Future<String> text(String name, String url, {Duration keep = const Duration(hours: 20)}) async {
+  /// With [useOld], an older saved copy is better than nothing.
+  Future<String> text(String name, String url,
+      {Duration keep = const Duration(hours: 20), List<int> waits = _waits, bool useOld = true}) async {
     final file = File('${folder.path}/$name');
     if (file.existsSync() && DateTime.now().difference(file.lastModifiedSync()) < keep) {
       return file.readAsString();
     }
     Object? problem;
-    for (final wait in const [0, 5, 45, 180, 620]) {
+    for (final wait in waits) {
       if (wait > 0) {
         stderr.writeln('  $name: $problem. Waiting ${wait}s.');
         await Future<void>.delayed(Duration(seconds: wait));
@@ -48,7 +51,7 @@ class Fetcher {
         problem = e.runtimeType;
       }
     }
-    if (file.existsSync()) {
+    if (useOld && file.existsSync()) {
       stderr.writeln('  $name: still failing, using the last good copy.');
       return file.readAsString();
     }
